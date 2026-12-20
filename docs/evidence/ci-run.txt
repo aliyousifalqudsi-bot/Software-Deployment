@@ -1,0 +1,23 @@
+GitHub Actions run 50634009341 (commit b7b39dc) - https://github.com/aliyousifalqudsi-bot/Software-Deployment/actions/runs/50634009341
+  Build: success
+  Test: success
+  Package (Docker image): success
+  Deploy to ephemeral environment + verify: success
+
+Deploy job output:
+Sent 246 requests, 48 links created
+By status: 200=54, 201=49, 307=102, 404=22, 409=4, 422=8, 503=7
+PASS  API health endpoint returns 200
+PASS  API /metrics exposes request counter
+PASS  Prometheus target shortlink is UP
+PASS  Prometheus has stored API requests
+PASS  Prometheus has stored 5xx errors
+PASS  Prometheus loaded 3 alert rules
+PASS  Loki has info logs from the API
+PASS  Loki has error logs from the API
+PASS  Grafana has Prometheus + Loki data sources
+PASS  Grafana dashboard is provisioned
+10/10 checks passed
+
+Images pushed:
+  ghcr.io/aliyousifalqudsi-bot/shortlink:latest, :main, :sha-b7b39dc
