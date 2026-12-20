@@ -1,0 +1,75 @@
+// Grafana Alloy: reads container logs from Docker and ships them to Loki.
+// (Alloy replaces Promtail, which reached end of life in 2026.)
+
+// 1. Find running containers through the Docker socket. Only containers
+//    with the label logging=loki (set in docker-compose.yml) are collected.
+discovery.docker "containers" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "5s"
+
+  filter {
+    name   = "label"
+    values = ["logging=loki"]
+  }
+}
+
+// 2. Turn Docker metadata into Loki labels: the compose service name
+//    ("api") and the container name.
+discovery.relabel "containers" {
+  targets = []
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+}
+
+// 3. Tail the stdout/stderr of each discovered container.
+loki.source.docker "containers" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.containers.targets
+  relabel_rules = discovery.relabel.containers.rules
+  forward_to    = [loki.process.json_logs.receiver]
+}
+
+// 4. The API writes one JSON object per line. Pull out "level" and
+//    "logger" and make them labels so Grafana can filter by log level
+//    cheaply. Other fields (path, status, request_id...) stay in the line
+//    and are parsed at query time with `| json`.
+loki.process "json_logs" {
+  stage.json {
+    expressions = {
+      level  = "level",
+      logger = "logger",
+      ts     = "timestamp",
+    }
+  }
+
+  // Use the application's own timestamp instead of the time Alloy read it.
+  stage.timestamp {
+    source = "ts"
+    format = "RFC3339"
+  }
+
+  stage.labels {
+    values = {
+      level  = "",
+      logger = "",
+    }
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+// 5. Push the log entries to Loki's HTTP API.
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

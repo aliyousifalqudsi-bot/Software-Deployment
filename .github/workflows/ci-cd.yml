@@ -1,0 +1,212 @@
+# CI/CD pipeline for the ShortLink API (ESOF401 - deployment phase).
+#
+#   build  ->  test  ->  package  ->  deploy (ephemeral) + verify
+#
+# * build   : install dependencies and check that the app imports.
+# * test    : run pytest and keep the JUnit report as an artifact.
+# * package : build the Docker image, smoke-test it, push it to GitHub
+#             Container Registry (ghcr.io) on pushes.
+# * deploy  : start the whole docker compose stack on the runner with the
+#             image from "package", send traffic, and check that metrics
+#             reached Prometheus and logs reached Loki.
+
+name: CI/CD - ShortLink
+
+on:
+  push:
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+  pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+  workflow_dispatch:
+
+# Least privilege: read the code, write packages only (for ghcr.io).
+permissions:
+  contents: read
+  packages: write
+
+# A newer push to the same branch cancels the older, still-running pipeline.
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.13"
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Compile sources and import the app
+        run: |
+          python -m compileall -q app
+          python -c "from app.main import app; print('app imported OK')"
+
+  test:
+    name: Test
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Run pytest
+        run: python -m pytest -q --junitxml=test-results.xml
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: test-results.xml
+
+  package:
+    name: Package (Docker image)
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.vars.outputs.image }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Registry names must be lower case; GitHub user names may not be.
+      - name: Compute image name
+        id: vars
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/shortlink" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      # Tags: commit SHA, branch name, and "latest" on the default branch.
+      - name: Image tags and labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.vars.outputs.image }}
+          tags: |
+            type=sha,format=short
+            type=ref,event=branch
+            type=ref,event=pr
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true            # keep it in the local Docker engine for the smoke test
+          tags: shortlink:ci
+          build-args: APP_VERSION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test the container
+        run: |
+          docker run -d --name smoke -p 8000:8000 shortlink:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:8000/health && break
+            sleep 1
+          done
+          echo
+          code=$(curl -fsS -X POST http://localhost:8000/api/links \
+                   -H 'Content-Type: application/json' \
+                   -d '{"url":"https://github.com"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["code"])')
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/$code)" = "307"
+          curl -fsS http://localhost:8000/metrics | grep shortlink_http_requests_total
+          test "$(docker inspect -f '{{.Config.User}}' shortlink:ci)" = "app"
+          docker logs smoke | tail -n 5
+          docker rm -f smoke
+
+      - name: Save image for the deploy job
+        run: docker save shortlink:ci | gzip > shortlink.tar.gz
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: docker-image
+          path: shortlink.tar.gz
+          retention-days: 3
+
+      # Only real pushes publish an image; pull requests just build it.
+      # GITHUB_TOKEN is provided by Actions - no password is stored in the repo.
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image to ghcr.io
+        if: github.event_name == 'push'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: APP_VERSION=${{ github.sha }}
+          cache-from: type=gha
+
+  deploy:
+    name: Deploy to ephemeral environment + verify
+    needs: package
+    runs-on: ubuntu-latest
+    env:
+      API_IMAGE: shortlink:ci
+      STUDENT_NAME: Ali Alkudsi
+      STUDENT_ID: "20232022826"
+      CHAOS_ERROR_RATE: "0.05"
+      CHAOS_MAX_DELAY_MS: "300"
+      GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD || 'ci-only-password' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: docker-image
+
+      - name: Load the image built in "package"
+        run: gunzip -c shortlink.tar.gz | docker load
+
+      - name: Validate docker-compose.yml
+        run: docker compose config --quiet
+
+      - name: Start the stack
+        run: |
+          docker compose up -d --no-build
+          docker compose ps
+
+      - name: Generate traffic (normal requests and errors)
+        run: python3 scripts/generate_traffic.py --duration 60 --rps 10
+
+      - name: Verify metrics, logs and dashboards
+        run: python3 scripts/verify_stack.py
+
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose logs --tail=100
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

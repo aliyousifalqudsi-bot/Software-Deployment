@@ -1,0 +1,124 @@
+# ShortLink - Deploy & Observe stack (ESOF401 final assignment)
+#
+#   docker compose up -d --build        start everything
+#   python scripts/generate_traffic.py  send normal + error traffic
+#   docker compose down -v              stop and delete the data volumes
+#
+# Values such as STUDENT_NAME come from a local .env file (copy .env.example).
+
+name: shortlink
+
+services:
+  # ---------- The application ----------
+  api:
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION:-local}
+    # Use the CI-built image instead of building locally by setting
+    # API_IMAGE=ghcr.io/aliyousifalqudsi-bot/shortlink:latest in .env.
+    image: ${API_IMAGE:-shortlink:local}
+    container_name: shortlink-api
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: docker-compose
+      LOG_FORMAT: json
+      BASE_URL: http://localhost:8000
+      STUDENT_NAME: ${STUDENT_NAME:-Student Name}
+      STUDENT_ID: ${STUDENT_ID:-000000000}
+      # Fault injection for the demo (see README). 0 turns it off.
+      CHAOS_ERROR_RATE: ${CHAOS_ERROR_RATE:-0.05}
+      CHAOS_MAX_DELAY_MS: ${CHAOS_MAX_DELAY_MS:-400}
+    labels:
+      # Grafana Alloy only collects logs from containers with this label.
+      logging: loki
+    restart: unless-stopped
+
+  # ---------- Monitoring: Prometheus + Grafana ----------
+  prometheus:
+    image: prom/prometheus:v3.7.3
+    container_name: shortlink-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/prometheus/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.3.0
+    container_name: shortlink-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # Set GRAFANA_ADMIN_PASSWORD in .env; never commit the real value.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/shortlink.json
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - loki
+    restart: unless-stopped
+
+  # ---------- Logging: Loki + Grafana Alloy (bonus 4th tool) ----------
+  loki:
+    image: grafana/loki:3.5.8
+    container_name: shortlink-loki
+    command: -config.file=/etc/loki/loki-config.yml
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./deploy/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki-data:/loki
+    restart: unless-stopped
+
+  alloy:
+    image: grafana/alloy:v1.11.3
+    container_name: shortlink-alloy
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    ports:
+      - "12345:12345"   # Alloy UI: shows the log pipeline
+    volumes:
+      - ./deploy/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      # Read-only access to Docker so Alloy can discover containers and
+      # read their logs.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
+    restart: unless-stopped
+
+  # ---------- Optional traffic generator ----------
+  # docker compose --profile traffic run --rm traffic
+  traffic:
+    image: python:3.13-slim
+    profiles: ["traffic"]
+    volumes:
+      - ./scripts:/scripts:ro
+    command: ["python", "/scripts/generate_traffic.py", "--base-url", "http://api:8000", "--duration", "120"]
+    depends_on:
+      - api
+
+volumes:
+  prometheus-data:
+  grafana-data:
+  loki-data:

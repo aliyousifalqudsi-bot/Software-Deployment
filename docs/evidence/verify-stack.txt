@@ -1,0 +1,12 @@
+PASS  API health endpoint returns 200
+PASS  API /metrics exposes request counter
+PASS  Prometheus target shortlink is UP
+PASS  Prometheus has stored API requests
+PASS  Prometheus has stored 5xx errors
+PASS  Prometheus loaded 3 alert rules
+PASS  Loki has info logs from the API
+PASS  Loki has error logs from the API
+PASS  Grafana has Prometheus + Loki data sources
+PASS  Grafana dashboard is provisioned
+
+10/10 checks passed

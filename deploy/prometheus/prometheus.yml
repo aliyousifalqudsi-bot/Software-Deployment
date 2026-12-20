@@ -1,0 +1,24 @@
+# Prometheus configuration for the ShortLink stack (ESOF401 - monitoring phase).
+global:
+  # How often Prometheus pulls /metrics. 5s is short so the demo reacts
+  # quickly; production systems usually use 15s-60s.
+  scrape_interval: 5s
+  # How often the alert rules are evaluated.
+  evaluation_interval: 5s
+
+# Alert rules: API down, too many 5xx errors, slow responses.
+rule_files:
+  - /etc/prometheus/alert-rules.yml
+
+scrape_configs:
+  # The ShortLink API. "api" is the docker compose service name, which
+  # Docker's internal DNS resolves to the API container.
+  - job_name: shortlink
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["api:8000"]
+
+  # Prometheus also scrapes itself, which shows that it is healthy.
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

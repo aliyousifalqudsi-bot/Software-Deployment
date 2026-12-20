@@ -1,0 +1,12 @@
+# Load every dashboard JSON file from /var/lib/grafana/dashboards.
+apiVersion: 1
+
+providers:
+  - name: shortlink
+    folder: ShortLink
+    type: file
+    disableDeletion: true
+    allowUiUpdates: true
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

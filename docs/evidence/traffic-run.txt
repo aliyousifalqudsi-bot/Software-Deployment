@@ -1,0 +1,12 @@
+Sending ~8 req/s to http://localhost:8000 for 240s ...
+
+Sent 764 requests, 146 links created
+By status: 200=183, 201=147, 307=293, 404=40, 409=31, 422=32, 503=38
+    316  follow link
+    120  create link
+    118  read stats
+     70  health
+     43  unknown code (404)
+     33  duplicate custom code (409)
+     32  invalid url (422)
+     32  custom code

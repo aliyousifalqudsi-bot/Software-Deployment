@@ -1,0 +1,21 @@
+# Grafana reads this file at startup, so the data sources exist without any
+# clicking in the UI. The fixed uids are referenced by the dashboard JSON.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy                  # Grafana's backend calls Prometheus
+    url: http://prometheus:9090    # compose service name + port
+    isDefault: true
+    jsonData:
+      timeInterval: 5s             # matches the scrape interval
+
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    jsonData:
+      maxLines: 1000

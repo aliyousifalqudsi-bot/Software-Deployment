@@ -1,0 +1,48 @@
+# Grafana Loki in single-binary mode (ESOF401 - logging phase, bonus tool).
+# Everything runs in one process and stores data on the local filesystem,
+# which is enough for one laptop; production setups use object storage.
+
+# No multi-tenancy: every request belongs to the single "fake" tenant.
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  log_level: warn
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  replication_factor: 1          # one copy of each log stream (single node)
+  ring:
+    kvstore:
+      store: inmemory            # no Consul/etcd needed for one node
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+
+schema_config:
+  configs:
+    # TSDB index + schema v13 is the current recommended storage schema.
+    - from: 2024-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  # Keep logs for 7 days; the compactor deletes older chunks.
+  retention_period: 168h
+  # Accept log lines up to 1 hour old (container restarts replay recent logs).
+  reject_old_samples: true
+  reject_old_samples_max_age: 1h
+
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+
+analytics:
+  reporting_enabled: false

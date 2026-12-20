@@ -1,0 +1,6 @@
+NAME                   IMAGE                    STATUS
+shortlink-alloy        grafana/alloy:v1.11.3    Up 4 minutes
+shortlink-api          shortlink:local          Up 4 minutes (healthy)
+shortlink-grafana      grafana/grafana:12.3.0   Up 4 minutes
+shortlink-loki         grafana/loki:3.5.8       Up 4 minutes
+shortlink-prometheus   prom/prometheus:v3.7.3   Up 4 minutes
