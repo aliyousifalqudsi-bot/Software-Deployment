@@ -13,6 +13,7 @@ the dashboard and the log search show info, warning and error entries.
 """
 
 import argparse
+import http.client
 import json
 import random
 import string
@@ -45,7 +46,9 @@ def call(base: str, method: str, path: str, body: dict | None = None) -> tuple[i
             return response.status, json.loads(raw) if raw else {}
     except urllib.error.HTTPError as error:
         return error.code, {}
-    except (urllib.error.URLError, TimeoutError):
+    except (urllib.error.URLError, http.client.HTTPException, OSError):
+        # Connection refused/reset (e.g. the API is still starting) or a
+        # timeout: report status 0 and carry on instead of crashing.
         return 0, {}
 
 
