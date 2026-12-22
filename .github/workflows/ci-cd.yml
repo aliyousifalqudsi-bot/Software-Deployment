@@ -11,6 +11,8 @@
 #             reached Prometheus and logs reached Loki.
 
 name: CI/CD - ShortLink
+# Shown as the title of every run, so the run page carries my name and ID.
+run-name: "ShortLink CI/CD · Ali Alkudsi · 20232022826 · ${{ github.ref_name }}"
 
 on:
   push:
@@ -178,9 +180,16 @@ jobs:
       STUDENT_ID: "20232022826"
       CHAOS_ERROR_RATE: "0.05"
       CHAOS_MAX_DELAY_MS: "300"
-      GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD || 'ci-only-password' }}
     steps:
       - uses: actions/checkout@v7
+
+      # No password is stored in the repository: every run makes a random
+      # one for this throw-away Grafana and masks it in the log.
+      - name: Create a one-time Grafana password
+        run: |
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          echo "GRAFANA_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
 
       - uses: actions/download-artifact@v8
         with:
@@ -198,10 +207,22 @@ jobs:
           docker compose ps
 
       - name: Generate traffic (normal requests and errors)
-        run: python3 scripts/generate_traffic.py --duration 60 --rps 10
+        run: python3 scripts/generate_traffic.py --duration 60 --rps 10 | tee traffic.txt
 
       - name: Verify metrics, logs and dashboards
-        run: python3 scripts/verify_stack.py
+        run: python3 scripts/verify_stack.py | tee verify.txt
+
+      - name: Write the run summary
+        if: always()
+        run: |
+          {
+            echo "## ShortLink deployment - $STUDENT_NAME ($STUDENT_ID)"
+            echo "Commit \`${GITHUB_SHA::7}\`, image \`ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/shortlink:sha-${GITHUB_SHA::7}\`"
+            echo "### Traffic"
+            echo '```'; cat traffic.txt 2>/dev/null; echo '```'
+            echo "### Verification"
+            echo '```'; cat verify.txt 2>/dev/null; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Show container logs on failure
         if: failure()

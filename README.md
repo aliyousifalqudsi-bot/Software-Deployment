@@ -47,7 +47,7 @@ cd Software-Deployment
 cp .env.example .env
 ```
 
-Edit `.env`: set `STUDENT_NAME`, `STUDENT_ID` and `GRAFANA_ADMIN_PASSWORD`.
+Edit `.env` and choose your own `GRAFANA_ADMIN_PASSWORD` (the name and student ID are already filled in).
 
 ```bash
 docker compose up -d --build
@@ -113,7 +113,7 @@ uvicorn app.main:app --reload
 3. **Package** – build the Docker image, smoke-test the container (health, create + redirect, metrics, non-root user), and on pushes publish it to `ghcr.io/aliyousifalqudsi-bot/shortlink` with the built-in `GITHUB_TOKEN` (tags: short SHA, branch, `latest` on `main`).
 4. **Deploy + verify** – start the whole Compose stack on the runner with that image, send traffic, and fail unless `scripts/verify_stack.py` passes.
 
-No secrets are stored in the repository: Grafana's password comes from `.env` (git-ignored) or a GitHub secret.
+No secrets are stored in the repository: locally Grafana's password comes from `.env` (git-ignored); in the pipeline a random one-time password is generated for each run and masked in the log.
 
 ## Useful queries
 
