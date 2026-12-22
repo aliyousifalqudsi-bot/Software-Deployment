@@ -1,12 +1,12 @@
-GitHub Actions run 50634009341 (commit b7b39dc) - https://github.com/aliyousifalqudsi-bot/Software-Deployment/actions/runs/50634009341
+GitHub Actions run #3 (51180549113), commit 793e13c - https://github.com/aliyousifalqudsi-bot/Software-Deployment/actions/runs/51180549113
   Build: success
   Test: success
   Package (Docker image): success
   Deploy to ephemeral environment + verify: success
 
 Deploy job output:
-Sent 246 requests, 48 links created
-By status: 200=54, 201=49, 307=102, 404=22, 409=4, 422=8, 503=7
+Sent 250 requests, 35 links created
+By status: 200=69, 201=36, 307=94, 404=15, 409=9, 422=13, 503=14
 PASS  API health endpoint returns 200
 PASS  API /metrics exposes request counter
 PASS  Prometheus target shortlink is UP
@@ -20,4 +20,4 @@ PASS  Grafana dashboard is provisioned
 10/10 checks passed
 
 Images pushed:
-  ghcr.io/aliyousifalqudsi-bot/shortlink:latest, :main, :sha-b7b39dc
+  ghcr.io/aliyousifalqudsi-bot/shortlink:latest, :main, :sha-793e13c
